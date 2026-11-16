@@ -1070,7 +1070,7 @@ func (conn *Conn) handleResourcePacksInfo(pk *packet.ResourcePacksInfo) error {
 		packsToDownload = append(packsToDownload, id+"_"+pack.Version)
 		conn.packQueue.downloadingPacks[id] = downloadingPack{
 			size:       pack.Size,
-			buf:        bytes.NewBuffer(make([]byte, 0, pack.Size)),
+			buf:        new(bytes.Buffer), // Payload storage grows only as chunks arrive.
 			newFrag:    make(chan []byte),
 			contentKey: pack.ContentKey,
 			cacheKey:   cacheKey,
@@ -1244,6 +1244,7 @@ func (conn *Conn) startGame() {
 		WorldGameMode:                data.WorldGameMode,
 		Hardcore:                     data.Hardcore,
 		XBLBroadcastMode:             data.XBLBroadcastMode,
+		PlatformBroadcastMode:        data.PlatformBroadcastMode,
 		ServerAuthoritativeInventory: data.ServerAuthoritativeInventory,
 		PlayerPermissions:            data.PlayerPermissions,
 		Experiments:                  data.Experiments,
@@ -1478,6 +1479,7 @@ func (conn *Conn) handleStartGame(pk *packet.StartGame) error {
 		WorldGameMode:                pk.WorldGameMode,
 		Hardcore:                     pk.Hardcore,
 		XBLBroadcastMode:             pk.XBLBroadcastMode,
+		PlatformBroadcastMode:        pk.PlatformBroadcastMode,
 		ServerAuthoritativeInventory: pk.ServerAuthoritativeInventory,
 		PlayerPermissions:            pk.PlayerPermissions,
 		ChatRestrictionLevel:         pk.ChatRestrictionLevel,
@@ -1700,7 +1702,12 @@ func (conn *Conn) expect(packetIDs ...uint32) {
 // treating the closed transport as an encoding failure.
 func (conn *Conn) closeTransport(cause error) {
 	conn.cancelFunc(cause)
-	_ = conn.conn.Close()
+	// Closing some transports, such as NetherNet, waits for the peer to acknowledge what was written.
+	if c, ok := conn.conn.(interface{ Abort() error }); ok {
+		_ = c.Abort()
+	} else {
+		_ = conn.conn.Close()
+	}
 	_ = conn.close(cause)
 }
 
